@@ -97,7 +97,7 @@ deployment_groups:
 - group: build-script
   modules:
   - id: image_build_script
-    source: modules/scripts/startup-script
+    source: github.com/GoogleCloudPlatform/cluster-toolkit//modules/scripts/startup-script?ref=v1.109.0&depth=1
     settings:
       install_ansible: true
       docker:
