@@ -293,6 +293,17 @@ Only override keys that already exist in the blueprint's `vars:` (see the
 catalog entry). Variable syntax is Cluster Toolkit's `$(vars.name)`, not
 Terraform's `${var.name}`.
 
+> **Cluster Director export (`export_to_cluster_director`):** Compute Engine
+> and Slurm deployments export to Cluster Director by default (warning on
+> export failure without failing `gcluster deploy`). Omit
+> `export_to_cluster_director` unless the user explicitly asks to opt out
+> (`false`) or make export failures fail the command (`true`). When set in
+> `deployment.yaml` (or a blueprint), place `export_to_cluster_director` at the
+> **top level** (sibling to `ai_assisted:` and `vars:`, never inside `vars:`),
+> or pass `--export-to-cluster-director=false|true` to `gcluster deploy` (not
+> `gcluster create`, and not with `--only`/`--skip`). See
+> `docs/cluster-director.md` in a repo checkout.
+
 ```yaml
 # my-deployment.yaml
 ---
@@ -494,5 +505,6 @@ creates cloud resources:
 
 ## Out of scope
 
-Debugging running VMs, Slurm jobs or GKE pods after deployment — use the
-scheduler-specific skills (e.g. `gke-kueue-debugging`) for that.
+Post-deploy GKE/Kubernetes job packaging and submission (`cluster-job-submit`)
+and stuck GKE/Kueue workloads (`gke-kueue-debugging`). Debugging running VMs or
+Slurm jobs has no dedicated skill yet.
