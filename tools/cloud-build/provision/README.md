@@ -153,15 +153,17 @@ onto the updated `pr-skills-live-eval.yaml`.
 
 ## Hotfix Triggers
 
-**Rollout order:** `HOTFIX-test-*` triggers in `hotfix-tests.tf` match
-`pull_request { branch = "^main$" }` and load
-`tools/cloud-build/daily-tests/builds/${each.key}.yaml` from each PR's head
-commit. Merging the same-repo gating updates only to `develop` will not protect
-PRs branched from an older `main` (or an active `release-candidate-*` branch)
-that still carries the ungated `_TEST_PREFIX == "hotfix-"` check. Wait until
-the gated build YAMLs are merged onto `main` (and picked up by any active
-`release-candidate-*` branches) before running `terraform apply` on
-`hotfix-tests.tf`.
+**Trigger scope & rollout order:** `HOTFIX-test-*` triggers in `hotfix-tests.tf`
+match `push { branch = "^hotfix-.*" }` on `GoogleCloudPlatform/cluster-toolkit`,
+so they attach only to same-repo `hotfix-*` branches/PRs and do not appear on
+`release-candidate-* -> main` PRs or cross-repository fork PRs. Cloud Build
+loads `tools/cloud-build/daily-tests/builds/${each.key}.yaml` from the pushed
+`hotfix-*` branch commit, and each build YAML gates
+`priorityClassName: emergency-hotfix-priority` on `_TEST_PREFIX == "hotfix-"`,
+an empty `_HEAD_REPO_URL` (push trigger), `REPO_FULL_NAME == "GoogleCloudPlatform/cluster-toolkit"`,
+and `BRANCH_NAME == hotfix-*`. Wait until these push-gated build YAMLs are
+merged onto `main` (so new `hotfix-*` branches cut from `main` inherit them)
+before running `terraform apply` on `hotfix-tests.tf`.
 
 <!-- BEGINNING OF PRE-COMMIT-TERRAFORM DOCS HOOK -->
 ## Requirements
