@@ -141,7 +141,7 @@ class TestIntegrationTestsMeta(unittest.TestCase):
         ]
         self.assertFalse(
             script_priority_steps,
-            msg=f"{path} must use args: (not script:) for emergency-hotfix-priority so Cloud Build expands $$ and _HEAD_* env vars",
+            msg=f"{path} must use args: (not script:) for emergency-hotfix-priority so Cloud Build expands $$ and trigger env vars",
         )
         steps_with_priority = [
             s for s in steps
@@ -164,8 +164,9 @@ class TestIntegrationTestsMeta(unittest.TestCase):
 
         gate_pattern = (
             r'if\s+\[\[\s*"\$\{_TEST_PREFIX\}"\s*==\s*"hotfix-"\s*&&\s*'
-            r'"\$\$_HEAD_REPO_URL"\s*==\s*"https://github\.com/GoogleCloudPlatform/cluster-toolkit"\s*&&\s*'
-            r'"\$\$_HEAD_BRANCH"\s*==\s*hotfix-\*\s*\]\]'
+            r'-z\s*"\$\$_HEAD_REPO_URL"\s*&&\s*'
+            r'"\$\$REPO_FULL_NAME"\s*==\s*"GoogleCloudPlatform/cluster-toolkit"\s*&&\s*'
+            r'"\$\$BRANCH_NAME"\s*==\s*hotfix-\*\s*\]\]'
         )
         for step in steps_with_priority:
             self.assertEqual(
@@ -175,9 +176,14 @@ class TestIntegrationTestsMeta(unittest.TestCase):
             )
             step_env = set(step.get("env") or [])
             self.assertIn(
-                "_HEAD_BRANCH=$_HEAD_BRANCH",
+                "BRANCH_NAME=$BRANCH_NAME",
                 step_env,
-                msg=f"{path} must pass _HEAD_BRANCH via step env",
+                msg=f"{path} must pass BRANCH_NAME via step env",
+            )
+            self.assertIn(
+                "REPO_FULL_NAME=$REPO_FULL_NAME",
+                step_env,
+                msg=f"{path} must pass REPO_FULL_NAME via step env",
             )
             self.assertIn(
                 "_HEAD_REPO_URL=$_HEAD_REPO_URL",
@@ -188,7 +194,7 @@ class TestIntegrationTestsMeta(unittest.TestCase):
             self.assertRegex(
                 step_args,
                 gate_pattern,
-                msg=f"{path} step using emergency-hotfix-priority must gate it on same-repo _HEAD_REPO_URL and _HEAD_BRANCH == hotfix-* via step env",
+                msg=f"{path} step using emergency-hotfix-priority must gate it on push-only empty _HEAD_REPO_URL, same-repo REPO_FULL_NAME, and BRANCH_NAME == hotfix-* via step env",
             )
 
     def check_metadata(self, path: str) -> None:
@@ -214,12 +220,13 @@ steps:
 - id: submit-job
   entrypoint: /bin/bash
   env:
-  - '_HEAD_BRANCH=$_HEAD_BRANCH'
+  - 'BRANCH_NAME=$BRANCH_NAME'
+  - 'REPO_FULL_NAME=$REPO_FULL_NAME'
   - '_HEAD_REPO_URL=$_HEAD_REPO_URL'
   args:
   - -c
   - |
-    if [[ "${_TEST_PREFIX}" == "hotfix-" && "$$_HEAD_REPO_URL" == "https://github.com/GoogleCloudPlatform/cluster-toolkit" && "$$_HEAD_BRANCH" == hotfix-* ]]; then
+    if [[ "${_TEST_PREFIX}" == "hotfix-" && -z "$$_HEAD_REPO_URL" && "$$REPO_FULL_NAME" == "GoogleCloudPlatform/cluster-toolkit" && "$$BRANCH_NAME" == hotfix-* ]]; then
       PRIORITY_CLASS="emergency-hotfix-priority"
     fi
 """
@@ -246,8 +253,8 @@ options:
 steps:
 - id: submit-job
   entrypoint: /bin/bash
-  env: ['_HEAD_BRANCH=$_HEAD_BRANCH', '_HEAD_REPO_URL=$_HEAD_REPO_URL']
-  args: ['-c', 'if [[ "${_TEST_PREFIX}" == "hotfix-" && "$$_HEAD_REPO_URL" == "https://github.com/GoogleCloudPlatform/cluster-toolkit" && "$$_HEAD_BRANCH" == hotfix-* ]]; then PRIORITY="emergency-hotfix-priority"; fi']
+  env: ['BRANCH_NAME=$BRANCH_NAME', 'REPO_FULL_NAME=$REPO_FULL_NAME', '_HEAD_REPO_URL=$_HEAD_REPO_URL']
+  args: ['-c', 'if [[ "${_TEST_PREFIX}" == "hotfix-" && -z "$$_HEAD_REPO_URL" && "$$REPO_FULL_NAME" == "GoogleCloudPlatform/cluster-toolkit" && "$$BRANCH_NAME" == hotfix-* ]]; then PRIORITY="emergency-hotfix-priority"; fi']
 """,
             "reserved_head_repo_url_in_substitutions": """
 substitutions:
@@ -257,15 +264,15 @@ options:
 steps:
 - id: submit-job
   entrypoint: /bin/bash
-  env: ['_HEAD_BRANCH=$_HEAD_BRANCH', '_HEAD_REPO_URL=$_HEAD_REPO_URL']
-  args: ['-c', 'if [[ "${_TEST_PREFIX}" == "hotfix-" && "$$_HEAD_REPO_URL" == "https://github.com/GoogleCloudPlatform/cluster-toolkit" && "$$_HEAD_BRANCH" == hotfix-* ]]; then PRIORITY="emergency-hotfix-priority"; fi']
+  env: ['BRANCH_NAME=$BRANCH_NAME', 'REPO_FULL_NAME=$REPO_FULL_NAME', '_HEAD_REPO_URL=$_HEAD_REPO_URL']
+  args: ['-c', 'if [[ "${_TEST_PREFIX}" == "hotfix-" && -z "$$_HEAD_REPO_URL" && "$$REPO_FULL_NAME" == "GoogleCloudPlatform/cluster-toolkit" && "$$BRANCH_NAME" == hotfix-* ]]; then PRIORITY="emergency-hotfix-priority"; fi']
 """,
             "missing_allow_loose": """
 steps:
 - id: submit-job
   entrypoint: /bin/bash
-  env: ['_HEAD_BRANCH=$_HEAD_BRANCH', '_HEAD_REPO_URL=$_HEAD_REPO_URL']
-  args: ['-c', 'if [[ "${_TEST_PREFIX}" == "hotfix-" && "$$_HEAD_REPO_URL" == "https://github.com/GoogleCloudPlatform/cluster-toolkit" && "$$_HEAD_BRANCH" == hotfix-* ]]; then PRIORITY="emergency-hotfix-priority"; fi']
+  env: ['BRANCH_NAME=$BRANCH_NAME', 'REPO_FULL_NAME=$REPO_FULL_NAME', '_HEAD_REPO_URL=$_HEAD_REPO_URL']
+  args: ['-c', 'if [[ "${_TEST_PREFIX}" == "hotfix-" && -z "$$_HEAD_REPO_URL" && "$$REPO_FULL_NAME" == "GoogleCloudPlatform/cluster-toolkit" && "$$BRANCH_NAME" == hotfix-* ]]; then PRIORITY="emergency-hotfix-priority"; fi']
 """,
             "missing_step_env": """
 options:
@@ -273,15 +280,15 @@ options:
 steps:
 - id: submit-job
   entrypoint: /bin/bash
-  args: ['-c', 'if [[ "${_TEST_PREFIX}" == "hotfix-" && "$$_HEAD_REPO_URL" == "https://github.com/GoogleCloudPlatform/cluster-toolkit" && "$$_HEAD_BRANCH" == hotfix-* ]]; then PRIORITY="emergency-hotfix-priority"; fi']
+  args: ['-c', 'if [[ "${_TEST_PREFIX}" == "hotfix-" && -z "$$_HEAD_REPO_URL" && "$$REPO_FULL_NAME" == "GoogleCloudPlatform/cluster-toolkit" && "$$BRANCH_NAME" == hotfix-* ]]; then PRIORITY="emergency-hotfix-priority"; fi']
 """,
             "missing_bash_entrypoint": """
 options:
   substitutionOption: ALLOW_LOOSE
 steps:
 - id: submit-job
-  env: ['_HEAD_BRANCH=$_HEAD_BRANCH', '_HEAD_REPO_URL=$_HEAD_REPO_URL']
-  args: ['-c', 'if [[ "${_TEST_PREFIX}" == "hotfix-" && "$$_HEAD_REPO_URL" == "https://github.com/GoogleCloudPlatform/cluster-toolkit" && "$$_HEAD_BRANCH" == hotfix-* ]]; then PRIORITY="emergency-hotfix-priority"; fi']
+  env: ['BRANCH_NAME=$BRANCH_NAME', 'REPO_FULL_NAME=$REPO_FULL_NAME', '_HEAD_REPO_URL=$_HEAD_REPO_URL']
+  args: ['-c', 'if [[ "${_TEST_PREFIX}" == "hotfix-" && -z "$$_HEAD_REPO_URL" && "$$REPO_FULL_NAME" == "GoogleCloudPlatform/cluster-toolkit" && "$$BRANCH_NAME" == hotfix-* ]]; then PRIORITY="emergency-hotfix-priority"; fi']
 """,
             "script_block_not_allowed": """
 options:
@@ -289,21 +296,30 @@ options:
 steps:
 - id: submit-job
   entrypoint: /bin/bash
-  env: ['_HEAD_BRANCH=$_HEAD_BRANCH', '_HEAD_REPO_URL=$_HEAD_REPO_URL']
+  env: ['BRANCH_NAME=$BRANCH_NAME', 'REPO_FULL_NAME=$REPO_FULL_NAME', '_HEAD_REPO_URL=$_HEAD_REPO_URL']
   script: |
     #!/bin/bash
-    if [[ "${_TEST_PREFIX}" == "hotfix-" && "$_HEAD_REPO_URL" == "https://github.com/GoogleCloudPlatform/cluster-toolkit" && "$_HEAD_BRANCH" == hotfix-* ]]; then
+    if [[ "${_TEST_PREFIX}" == "hotfix-" && -z "$_HEAD_REPO_URL" && "$REPO_FULL_NAME" == "GoogleCloudPlatform/cluster-toolkit" && "$BRANCH_NAME" == hotfix-* ]]; then
       PRIORITY="emergency-hotfix-priority"
     fi
 """,
-            "wrong_repo_url": """
+            "wrong_repo_full_name": """
 options:
   substitutionOption: ALLOW_LOOSE
 steps:
 - id: submit-job
   entrypoint: /bin/bash
-  env: ['_HEAD_BRANCH=$_HEAD_BRANCH', '_HEAD_REPO_URL=$_HEAD_REPO_URL']
-  args: ['-c', 'if [[ "${_TEST_PREFIX}" == "hotfix-" && "$$_HEAD_REPO_URL" == "https://github.com/fork/cluster-toolkit" && "$$_HEAD_BRANCH" == hotfix-* ]]; then PRIORITY="emergency-hotfix-priority"; fi']
+  env: ['BRANCH_NAME=$BRANCH_NAME', 'REPO_FULL_NAME=$REPO_FULL_NAME', '_HEAD_REPO_URL=$_HEAD_REPO_URL']
+  args: ['-c', 'if [[ "${_TEST_PREFIX}" == "hotfix-" && -z "$$_HEAD_REPO_URL" && "$$REPO_FULL_NAME" == "fork/cluster-toolkit" && "$$BRANCH_NAME" == hotfix-* ]]; then PRIORITY="emergency-hotfix-priority"; fi']
+""",
+            "missing_empty_head_repo_url_guard": """
+options:
+  substitutionOption: ALLOW_LOOSE
+steps:
+- id: submit-job
+  entrypoint: /bin/bash
+  env: ['BRANCH_NAME=$BRANCH_NAME', 'REPO_FULL_NAME=$REPO_FULL_NAME', '_HEAD_REPO_URL=$_HEAD_REPO_URL']
+  args: ['-c', 'if [[ "${_TEST_PREFIX}" == "hotfix-" && "$$REPO_FULL_NAME" == "GoogleCloudPlatform/cluster-toolkit" && "$$BRANCH_NAME" == hotfix-* ]]; then PRIORITY="emergency-hotfix-priority"; fi']
 """,
             "gate_only_in_other_step": """
 options:
@@ -311,10 +327,10 @@ options:
 steps:
 - id: decoy-step
   entrypoint: /bin/bash
-  args: ['-c', 'if [[ "${_TEST_PREFIX}" == "hotfix-" && "$$_HEAD_REPO_URL" == "https://github.com/GoogleCloudPlatform/cluster-toolkit" && "$$_HEAD_BRANCH" == hotfix-* ]]; then echo noop; fi']
+  args: ['-c', 'if [[ "${_TEST_PREFIX}" == "hotfix-" && -z "$$_HEAD_REPO_URL" && "$$REPO_FULL_NAME" == "GoogleCloudPlatform/cluster-toolkit" && "$$BRANCH_NAME" == hotfix-* ]]; then echo noop; fi']
 - id: submit-job
   entrypoint: /bin/bash
-  env: ['_HEAD_BRANCH=$_HEAD_BRANCH', '_HEAD_REPO_URL=$_HEAD_REPO_URL']
+  env: ['BRANCH_NAME=$BRANCH_NAME', 'REPO_FULL_NAME=$REPO_FULL_NAME', '_HEAD_REPO_URL=$_HEAD_REPO_URL']
   args: ['-c', 'PRIORITY="emergency-hotfix-priority"']
 """,
         }

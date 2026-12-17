@@ -16,7 +16,7 @@ resource "google_cloudbuild_trigger" "hotfix_test" {
   for_each    = data.external.list_tests_midnight.result
   name        = "HOTFIX-test-${each.key}"
   project     = var.project_id
-  description = "Runs the '${each.key}' integration test with emergency hotfix priority against a hotfix PR"
+  description = "Runs the '${each.key}' integration test with emergency hotfix priority against a hotfix branch"
 
   filename = "tools/cloud-build/daily-tests/builds/${each.key}.yaml"
   approval_config {
@@ -26,9 +26,8 @@ resource "google_cloudbuild_trigger" "hotfix_test" {
   github {
     owner = "GoogleCloudPlatform"
     name  = "cluster-toolkit"
-    pull_request {
-      branch          = "^main$"
-      comment_control = "COMMENTS_ENABLED_FOR_EXTERNAL_CONTRIBUTORS_ONLY"
+    push {
+      branch = "^hotfix-.*"
     }
   }
 

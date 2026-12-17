@@ -722,7 +722,9 @@ class ReleaseWorkflowContractTest(unittest.TestCase):
         self.assertIn("project     = var.project_id", tf_text)
         self.assertIn('_TEST_PREFIX = "hotfix-"', tf_text)
         self.assertIn("approval_required = true", tf_text)
-        self.assertIn('branch          = "^main$"', tf_text)
+        self.assertIn("push {", tf_text)
+        self.assertIn('branch = "^hotfix-.*"', tf_text)
+        self.assertNotIn("pull_request {", tf_text)
         self.assertIn('owner = "GoogleCloudPlatform"', tf_text)
         self.assertIn('name  = "cluster-toolkit"', tf_text)
 
