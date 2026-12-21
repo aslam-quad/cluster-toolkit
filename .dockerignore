@@ -1,0 +1,11 @@
+# Ignore Terraform working directories and provider caches (can exceed 20 GB
+# after terraform_validate runs across all modules).
+.terraform/
+**/.terraform/
+
+# Ignore local compiled binaries and Python test/typecheck caches.
+gcluster
+ghpc
+**/__pycache__/
+**/.pytest_cache/
+**/.mypy_cache/
