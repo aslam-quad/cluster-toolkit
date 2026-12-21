@@ -84,13 +84,17 @@ run_test() {
 					exit 1
 				}
 		elif [ ${#pkrdirs[@]} -gt 0 ]; then
-			for pkrdir in "${pkrdirs[@]}"; do
-				packer validate -syntax-only "${pkrdir}" >/dev/null ||
-					{
-						echo "*** ERROR: packer validate failed for ${example}"
-						exit 1
-					}
-			done
+			if [ "${HAS_PACKER}" = true ]; then
+				for pkrdir in "${pkrdirs[@]}"; do
+					packer validate -syntax-only "${pkrdir}" >/dev/null ||
+						{
+							echo "*** ERROR: packer validate failed for ${example}"
+							exit 1
+						}
+				done
+			else
+				echo "packer not installed, skipping packer validate for ${example}."
+			fi
 		else
 			echo "neither packer nor terraform found in folder ${DEPLOYMENT}/${folder}. Skipping."
 		fi
@@ -147,6 +151,10 @@ EXCLUDE_EXAMPLE["community/examples/hpc-slurm-google-cloud-dedicated/eda/eda-gcd
 EXCLUDE_EXAMPLE["community/examples/remote-desktop/hpc-slurm-remote-desktop-iap.yaml"]=
 
 cwd=$(pwd)
+HAS_PACKER=false
+if "${cwd}/tools/detect_packer.sh" >/dev/null 2>&1; then
+	HAS_PACKER=true
+fi
 NPROCS=${NPROCS:-$(nproc)}
 echo "Running tests in $NPROCS processes"
 pids=()

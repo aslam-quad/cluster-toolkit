@@ -26,6 +26,7 @@ steps:
   args:
   - -c
   - |
+    set -euo pipefail
     make
     make test-engine
 
@@ -37,14 +38,15 @@ steps:
   - us-central1-docker.pkg.dev/$PROJECT_ID/hpc-toolkit-repo/hpc-toolkit-partial-build:precommit
   - -f
   - tools/cloud-build/dependency-checks/Dockerfile.precommit
-  - '.'
+  - tools/cloud-build/dependency-checks
 - name: us-central1-docker.pkg.dev/$PROJECT_ID/hpc-toolkit-repo/hpc-toolkit-partial-build:precommit
   entrypoint: /bin/bash
   args:
   - -c
   - |
+    set -euo pipefail
     pre-commit install
-    echo -e "\n// TEST COMMENT" >> ghpc.go
+    echo -e "\n// TEST COMMENT" >> gcluster.go
     git add -u
     pre-commit run
     git reset --hard HEAD
@@ -55,6 +57,7 @@ steps:
   args:
   - -c
   - |
+    set -euo pipefail
     pre-commit install
     pre-commit run --all-files
     git reset --hard HEAD
@@ -75,6 +78,7 @@ steps:
   args:
   - -c
   - |
+    set -euo pipefail
     make tests
     make agentgateway-static
     tflint --init
@@ -89,6 +93,7 @@ steps:
   args:
   - -c
   - |
+    set -euo pipefail
     pre-commit install
     pre-commit run --all-files
     git reset --hard HEAD
@@ -103,17 +108,19 @@ steps:
   - us-central1-docker.pkg.dev/$PROJECT_ID/hpc-toolkit-repo/hpc-toolkit-partial-build:packer
   - -f
   - tools/cloud-build/dependency-checks/Dockerfile.packer
-  - '.'
+  - tools/cloud-build/dependency-checks
 - name: us-central1-docker.pkg.dev/$PROJECT_ID/hpc-toolkit-repo/hpc-toolkit-partial-build:packer
   entrypoint: /bin/bash
   args:
   - -c
   - |
+    set -euo pipefail
     make
     git status
     echo "# TEST COMMENT" >> modules/packer/custom-image/image.pkr.hcl
     git add -u
     pre-commit run
+    git reset --hard HEAD
 - name: us-central1-docker.pkg.dev/$PROJECT_ID/hpc-toolkit-repo/hpc-toolkit-partial-build:packer
   entrypoint: /bin/bash
   env:
@@ -121,6 +128,7 @@ steps:
   args:
   - -c
   - |
+    set -euo pipefail
     pre-commit install
     pre-commit run --all-files
     git reset --hard HEAD
