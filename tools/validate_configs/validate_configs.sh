@@ -93,7 +93,7 @@ run_test() {
 						}
 				done
 			else
-				echo "packer not installed, skipping packer validate for ${example}."
+				echo "WARNING: SKIP_PACKER_VALIDATE=true; skipping packer validate for ${example}." >&2
 			fi
 		else
 			echo "neither packer nor terraform found in folder ${DEPLOYMENT}/${folder}. Skipping."
@@ -151,9 +151,13 @@ EXCLUDE_EXAMPLE["community/examples/hpc-slurm-google-cloud-dedicated/eda/eda-gcd
 EXCLUDE_EXAMPLE["community/examples/remote-desktop/hpc-slurm-remote-desktop-iap.yaml"]=
 
 cwd=$(pwd)
+SKIP_PACKER_VALIDATE="${SKIP_PACKER_VALIDATE:-false}"
 HAS_PACKER=false
 if "${cwd}/tools/detect_packer.sh" >/dev/null 2>&1; then
 	HAS_PACKER=true
+elif [ "${SKIP_PACKER_VALIDATE}" != "true" ]; then
+	echo "*** ERROR: packer not installed (set SKIP_PACKER_VALIDATE=true to skip packer validate)" >&2
+	exit 1
 fi
 NPROCS=${NPROCS:-$(nproc)}
 echo "Running tests in $NPROCS processes"

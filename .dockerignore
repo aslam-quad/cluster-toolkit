@@ -2,3 +2,10 @@
 # after terraform_validate runs across all modules).
 .terraform/
 **/.terraform/
+
+# Ignore local compiled binaries and Python test/typecheck caches.
+gcluster
+ghpc
+**/__pycache__/
+**/.pytest_cache/
+**/.mypy_cache/
