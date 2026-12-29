@@ -23,6 +23,7 @@ tags:
 - m.vpc
 - m.cloud-storage-bucket
 - m.gke-persistent-volume
+- gpu
 
 substitutions:
   _PROVISIONING_MODEL: ""

@@ -24,6 +24,7 @@ tags:
 - gke
 - m.cloud-storage-bucket
 - m.gke-persistent-volume
+- gpu
 
 substitutions:
   _TEST_PREFIX: "" # Default to no prefix

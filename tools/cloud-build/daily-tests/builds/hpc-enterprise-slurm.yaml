@@ -26,6 +26,7 @@ tags:
 - m.service-account
 - m.service-account-profiles
 - m.vpc
+- gpu
 
 substitutions:
   _TEST_PREFIX: "" # Default to no prefix

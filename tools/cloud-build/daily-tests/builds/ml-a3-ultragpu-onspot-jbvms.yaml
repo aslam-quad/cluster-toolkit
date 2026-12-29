@@ -22,6 +22,7 @@ tags:
 - m.vpc
 - m.vm-instance
 - m.wait-for-startup
+- gpu
 
 substitutions:
   _PROVISIONING_MODEL: ""

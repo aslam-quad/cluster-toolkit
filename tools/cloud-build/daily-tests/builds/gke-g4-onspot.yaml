@@ -21,6 +21,7 @@ tags:
 - m.vpc
 - m.kubectl-apply
 - m.gke-job-template
+- gpu
 
 substitutions:
   _PROVISIONING_MODEL: ""

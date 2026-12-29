@@ -28,6 +28,7 @@ tags:
 - m.pre-existing-network-storage
 - m.multivpc
 - m.private-service-access
+- gpu
 
 substitutions:
   _PROVISIONING_MODEL: ""

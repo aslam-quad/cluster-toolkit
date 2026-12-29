@@ -32,6 +32,7 @@ tags:
 - spack
 - crd
 - slurm6
+- gpu
 
 substitutions:
   _TEST_PREFIX: "" # Default to no prefix
