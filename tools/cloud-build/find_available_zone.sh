@@ -19,6 +19,37 @@ TERMINATION_ACTION="DELETE"
 FULL_INSTANCE_PREFIX="${INSTANCE_PREFIX}-${BUILD_ID_SHORT}-"
 MIN_NODES="${MIN_NODES:-2}" # Define minimum number of nodes required
 
+STOCKOUT_COUNT=0
+PARTIAL_CAPACITY_COUNT=0
+QUOTA_OR_SKIP_COUNT=0
+NON_CAPACITY_ERROR_COUNT=0
+LAST_NON_CAPACITY_ERROR=""
+LAST_FAILURE_REASON=""
+
+classify_hardware_type() {
+	local mt="${1:-}"
+	if [[ "${mt,,}" =~ ^(tpu|ct[4567]) ]]; then
+		echo "TPU"
+	elif [[ "${mt,,}" =~ ^(a[234]x?-|g[24]-) ]]; then
+		echo "GPU"
+	else
+		echo "VM"
+	fi
+}
+
+is_capacity_error() {
+	local msg="${1:-}"
+	[[ "${msg}" == *"INSUFFICIENT_CAPACITY"* ||
+		"${msg}" == *"ZONE_RESOURCE_POOL_EXHAUSTED"* ||
+		"${msg}" == *"STOCKOUT"* ||
+		"${msg}" == *"does not have enough resources"* ||
+		"${msg}" == *"no available capacity"* ]]
+}
+
+first_nonempty_line() {
+	printf '%s\n' "${1:-}" | awk 'NF{print; exit}'
+}
+
 generate_instance_names() {
 	local prefix=$1
 	local num=$2
@@ -71,6 +102,8 @@ check_tpu_capacity() {
 	local zone=$1
 	local provisioning_model=$2
 	local success=false
+	local zone_stockout=false
+	local zone_non_capacity=false
 
 	# --- TPU Capacity Check ---
 	for i in $(seq 1 "${NUM_NODES}"); do
@@ -89,7 +122,14 @@ check_tpu_capacity() {
 		fi
 
 		if ! tpu_create_output=$("${gcloud_tpu_cmd[@]}" 2>&1); then
-			echo "ERROR: Unexpected error during TPU create in ${zone} (${provisioning_model}): ${tpu_create_output}" >&2
+			if is_capacity_error "${tpu_create_output}"; then
+				echo "INFO: Insufficient TPU capacity in ${zone} (${provisioning_model})."
+				zone_stockout=true
+			else
+				echo "ERROR: Unexpected error during TPU create in ${zone} (${provisioning_model}): ${tpu_create_output}" >&2
+				zone_non_capacity=true
+				LAST_NON_CAPACITY_ERROR="$(first_nonempty_line "${tpu_create_output}")"
+			fi
 		fi
 	done
 
@@ -110,6 +150,15 @@ check_tpu_capacity() {
 
 	if [[ "${tpu_created_count}" -ge 1 ]]; then
 		success=true
+	else
+		if [[ "${zone_non_capacity}" == "true" ]]; then
+			NON_CAPACITY_ERROR_COUNT=$((NON_CAPACITY_ERROR_COUNT + 1))
+		elif [[ "${zone_stockout}" == "true" ]]; then
+			STOCKOUT_COUNT=$((STOCKOUT_COUNT + 1))
+		else
+			NON_CAPACITY_ERROR_COUNT=$((NON_CAPACITY_ERROR_COUNT + 1))
+			LAST_NON_CAPACITY_ERROR="No TPU nodes created or listed in ${zone}"
+		fi
 	fi
 
 	cleanup_tpu_nodes "${PROJECT_ID}" "${zone}" "${created_tpu_names[@]}"
@@ -164,20 +213,29 @@ check_vm_capacity() {
 					success=true
 				else
 					echo "ERROR: Bulk create & list succeeded in ${zone}, but only ${num_created} instances found, less than min_count ${MIN_NODES}." >&2
+					PARTIAL_CAPACITY_COUNT=$((PARTIAL_CAPACITY_COUNT + 1))
+					LAST_FAILURE_REASON="Only ${num_created}/${MIN_NODES} instances created in ${zone}"
 				fi
 			else
 				echo "ERROR: Bulk create command apparently succeeded in ${zone}, but LIST command found no instances with the prefix." >&2
+				NON_CAPACITY_ERROR_COUNT=$((NON_CAPACITY_ERROR_COUNT + 1))
+				LAST_NON_CAPACITY_ERROR="Bulk create succeeded in ${zone} but list returned no instances"
 				cleanup_vm_instances "${PROJECT_ID}" "${zone}" "${FULL_INSTANCE_PREFIX}"
 			fi
 		else
 			echo "ERROR: Bulk create command succeeded in ${zone}, but the command to list instances failed." >&2
+			NON_CAPACITY_ERROR_COUNT=$((NON_CAPACITY_ERROR_COUNT + 1))
+			LAST_NON_CAPACITY_ERROR="List instances failed in ${zone} after bulk create"
 			cleanup_vm_instances "${PROJECT_ID}" "${zone}" "${FULL_INSTANCE_PREFIX}"
 		fi
 	else
-		if [[ "${create_output}" != *"INSUFFICIENT_CAPACITY"* && "${create_output}" != *"ZONE_RESOURCE_POOL_EXHAUSTED"* ]]; then
+		if ! is_capacity_error "${create_output}"; then
 			echo "ERROR: Unexpected error during bulk create in ${zone}: ${create_output}" >&2
+			NON_CAPACITY_ERROR_COUNT=$((NON_CAPACITY_ERROR_COUNT + 1))
+			LAST_NON_CAPACITY_ERROR="$(first_nonempty_line "${create_output}")"
 		else
 			echo "INFO: Insufficient VM capacity for bulk create in ${zone} (Model: ${provisioning_model})."
+			STOCKOUT_COUNT=$((STOCKOUT_COUNT + 1))
 		fi
 		cleanup_vm_instances "${PROJECT_ID}" "${zone}" "${FULL_INSTANCE_PREFIX}"
 	fi
@@ -531,6 +589,8 @@ for PROVISIONING_MODEL in "${PROVISIONING_MODELS[@]}"; do
 		if [[ -n "${EXCLUDE_ZONES:-}" ]]; then
 			if [[ " ${EXCLUDE_ZONES//,/ } " == *" ${ZONE} "* ]]; then
 				echo "INFO: Skipping ${ZONE} - Zone explicitly excluded via EXCLUDE_ZONES."
+				QUOTA_OR_SKIP_COUNT=$((QUOTA_OR_SKIP_COUNT + 1))
+				LAST_FAILURE_REASON="Zone ${ZONE} explicitly excluded via EXCLUDE_ZONES"
 				continue
 			fi
 		fi
@@ -538,10 +598,14 @@ for PROVISIONING_MODEL in "${PROVISIONING_MODELS[@]}"; do
 		if [[ "${CHECK_FILESTORE:-false}" == "true" ]]; then
 			if ! echo "${FILESTORE_ZONES}" | grep -x -E -q "${ZONE}|${REGION}"; then
 				echo "INFO: Skipping ${ZONE} - Filestore not available in this zone or region."
+				QUOTA_OR_SKIP_COUNT=$((QUOTA_OR_SKIP_COUNT + 1))
+				LAST_FAILURE_REASON="Filestore not available in ${ZONE}/${REGION}"
 				continue
 			fi
 			if ! check_filestore_quota "${REGION}"; then
 				echo "INFO: Skipping ${ZONE} - Filestore quota check failed in region ${REGION}."
+				QUOTA_OR_SKIP_COUNT=$((QUOTA_OR_SKIP_COUNT + 1))
+				LAST_FAILURE_REASON="Filestore quota check failed in region ${REGION}"
 				continue
 			fi
 		fi
@@ -550,16 +614,22 @@ for PROVISIONING_MODEL in "${PROVISIONING_MODELS[@]}"; do
 			if [[ -n "${LUSTRE_EXCLUDE_ZONES:-}" && "${LUSTRE_EXCLUDE_ZONES}" != "none" ]]; then
 				if [[ " ${LUSTRE_EXCLUDE_ZONES//,/ } " == *" ${ZONE} "* ]]; then
 					echo "INFO: Skipping ${ZONE} - Zone excluded due to known Managed Lustre capacity exhaustion."
+					QUOTA_OR_SKIP_COUNT=$((QUOTA_OR_SKIP_COUNT + 1))
+					LAST_FAILURE_REASON="Zone ${ZONE} excluded via LUSTRE_EXCLUDE_ZONES"
 					continue
 				fi
 			fi
 
 			if ! echo "${LUSTRE_ZONES}" | grep -x -q "${ZONE}"; then
 				echo "INFO: Skipping ${ZONE} - Managed Lustre not available in this zone."
+				QUOTA_OR_SKIP_COUNT=$((QUOTA_OR_SKIP_COUNT + 1))
+				LAST_FAILURE_REASON="Managed Lustre not available in ${ZONE}"
 				continue
 			fi
 			if ! check_lustre_quota "${ZONE}"; then
 				echo "INFO: Skipping ${ZONE} - Lustre quota check failed in zone ${ZONE}."
+				QUOTA_OR_SKIP_COUNT=$((QUOTA_OR_SKIP_COUNT + 1))
+				LAST_FAILURE_REASON="Lustre quota check failed in zone ${ZONE}"
 				continue
 			fi
 		fi
@@ -567,10 +637,14 @@ for PROVISIONING_MODEL in "${PROVISIONING_MODELS[@]}"; do
 		if [[ "${CHECK_NETAPP:-false}" == "true" ]]; then
 			if ! echo "${NETAPP_ZONES}" | grep -Fx -q -e "${ZONE}"; then
 				echo "INFO: Skipping ${ZONE} - NetApp Volumes not available in this zone."
+				QUOTA_OR_SKIP_COUNT=$((QUOTA_OR_SKIP_COUNT + 1))
+				LAST_FAILURE_REASON="NetApp Volumes not available in ${ZONE}"
 				continue
 			fi
 			if ! check_netapp_quota "${REGION}"; then
 				echo "INFO: Skipping ${ZONE} - NetApp quota check failed in region ${REGION}."
+				QUOTA_OR_SKIP_COUNT=$((QUOTA_OR_SKIP_COUNT + 1))
+				LAST_FAILURE_REASON="NetApp quota check failed in region ${REGION}"
 				continue
 			fi
 		fi
@@ -578,6 +652,8 @@ for PROVISIONING_MODEL in "${PROVISIONING_MODELS[@]}"; do
 		# Check region for support VMs.
 		if ! check_cpu_quota "${REGION}"; then
 			echo "INFO: Skipping ${ZONE} - CPU quota check failed in region ${REGION}."
+			QUOTA_OR_SKIP_COUNT=$((QUOTA_OR_SKIP_COUNT + 1))
+			LAST_FAILURE_REASON="CPU quota check failed in region ${REGION}"
 			continue
 		fi
 
@@ -607,5 +683,27 @@ if [[ "${SUCCESS}" == "true" ]]; then
 	export PROVISIONING_MODEL="${PROVISIONING_MODEL}"
 else
 	echo "--- DEPLOYMENT FAILED(Couldn't find a zone to deploy) ---" >&2
+	HARDWARE_TYPE="$(classify_hardware_type "${MACHINE_TYPE:-}")"
+	if [[ "${NON_CAPACITY_ERROR_COUNT}" -gt 0 ]]; then
+		FAILURE_CLASS="NON_CAPACITY_ERROR"
+		LAST_ERROR="${LAST_NON_CAPACITY_ERROR}"
+	elif [[ "${PARTIAL_CAPACITY_COUNT}" -gt 0 ]]; then
+		FAILURE_CLASS="PARTIAL_CAPACITY"
+		LAST_ERROR="${LAST_FAILURE_REASON}"
+	elif [[ "${STOCKOUT_COUNT}" -gt 0 ]]; then
+		FAILURE_CLASS="STOCKOUT"
+		LAST_ERROR="All probed zones reported insufficient capacity"
+	elif [[ "${QUOTA_OR_SKIP_COUNT}" -gt 0 ]]; then
+		FAILURE_CLASS="QUOTA_OR_FILTER_SKIP"
+		LAST_ERROR="${LAST_FAILURE_REASON}"
+	else
+		FAILURE_CLASS="UNKNOWN"
+		LAST_ERROR="No zones were probed"
+	fi
+	echo "HARDWARE_TYPE: ${HARDWARE_TYPE}" >&2
+	echo "MACHINE_TYPE: ${MACHINE_TYPE:-unknown}" >&2
+	echo "FAILURE_CLASS: ${FAILURE_CLASS}" >&2
+	echo "ZONE_SUMMARY: stockout=${STOCKOUT_COUNT} partial_capacity=${PARTIAL_CAPACITY_COUNT} quota_or_skip=${QUOTA_OR_SKIP_COUNT} non_capacity_error=${NON_CAPACITY_ERROR_COUNT}" >&2
+	echo "LAST_ERROR: ${LAST_ERROR}" >&2
 	exit 1
 fi
