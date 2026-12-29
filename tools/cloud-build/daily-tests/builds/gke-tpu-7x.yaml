@@ -21,6 +21,7 @@ tags:
 - m.kubectl-apply
 - m.resource-policy
 - gke
+- tpu
 
 substitutions:
   _TEST_PREFIX: "" # Default to no prefix

@@ -20,6 +20,7 @@ tags:
 - m.schedmd-slurm-gcp-v6-nodeset
 - m.schedmd-slurm-gcp-v6-partition
 - slurm6
+- gpu
 
 substitutions:
   _TEST_PREFIX: "" # Default to no prefix

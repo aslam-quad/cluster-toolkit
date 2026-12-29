@@ -23,6 +23,7 @@ tags:
 - m.gke-job-template
 - m.gke-persistent-volume
 - gke
+- tpu
 
 substitutions:
   _PROVISIONING_MODEL: ""

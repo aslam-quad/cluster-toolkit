@@ -23,6 +23,7 @@ tags:
 - m.startup-script
 - m.vpc
 - slurm6
+- gpu
 
 substitutions:
   _PROVISIONING_MODEL: ""

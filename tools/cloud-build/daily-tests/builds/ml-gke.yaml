@@ -20,6 +20,7 @@ tags:
 - m.service-account
 - m.vpc
 - gke
+- gpu
 
 substitutions:
   _TEST_PREFIX: "" # Default to no prefix

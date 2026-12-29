@@ -26,6 +26,7 @@ tags:
 - m.pre-existing-network-storage
 - m.managed-lustre
 - m.private-service-access
+- gpu
 
 substitutions:
   _TEST_PREFIX: "" # Default to no prefix

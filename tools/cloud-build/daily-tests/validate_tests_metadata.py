@@ -24,6 +24,7 @@ CATEGORICAL_TAGS = frozenset([
     "batch", 
     "crd", 
     "gke",
+    "gpu",
     "htcondor", 
     "monitoring", 
     "ofe", 
@@ -37,6 +38,11 @@ CATEGORICAL_TAGS = frozenset([
     "vm",
     "dockerfile", 
 ])
+
+# Matches TPU machine/accelerator types (e.g. "tpu", "tpu7x-standard-4t", "ct5lp-hightpu-4t", "ct6e-standard-4t")
+TPU_MACHINE_RE = re.compile(r"^(tpu|ct[4567]\w*)", re.IGNORECASE)
+# Matches GPU machine families (e.g. "a2-highgpu-2g", "a3-megagpu-8g", "a4x-maxgpu-4g-metal", "g2-standard-4", "g4-standard-48")
+GPU_MACHINE_RE = re.compile(r"^(a[234]x?-\w+|g[24]-\w+)", re.IGNORECASE)
 
 def module_tag(src: str) -> Optional[str]:
     """
@@ -110,6 +116,57 @@ def get_modules_tags(build_path) -> set[str]:
                 tags.add(tag)
     return tags
 
+def get_required_hardware_tags(build_path: str) -> set[str]:
+    """
+    Determines required hardware tags ("tpu" / "gpu") from the build env,
+    referenced test vars YAML, and blueprint YAML settings (resolving $(vars.*)).
+    """
+    hw_tags: set[str] = set()
+    machine_types: list[str] = []
+
+    with open(build_path) as yf:
+        raw_build = yf.read()
+    machine_types.extend(re.findall(r"MACHINE_TYPE=([^\s\"']+)", raw_build))
+
+    # Check test vars YAML (e.g. gke-g4-* and gke-tpu-v5*/v6e set machine_type here)
+    m = re.search(r"cloud-build/daily-tests/tests/.*\.yml", raw_build)
+    if m:
+        tst_yaml = read_yaml("tools/" + m.group())
+        if isinstance(tst_yaml, dict):
+            if isinstance(tst_yaml.get("machine_type"), str):
+                machine_types.append(tst_yaml["machine_type"])
+            cli_vars = tst_yaml.get("cli_deployment_vars")
+            if (
+                isinstance(cli_vars, dict)
+                and isinstance(cli_vars.get("machine_type"), str)
+                and not cli_vars["machine_type"].startswith("{{")
+            ):
+                machine_types.append(cli_vars["machine_type"])
+
+    # Check blueprint modules' machine_type / TPU settings (resolving $(vars.*) defaults)
+    bp_path = get_blueprint(build_path)
+    if bp_path is not None:
+        bp = read_yaml(bp_path) or {}
+        bp_vars = bp.get("vars") or {}
+        for group in bp.get("deployment_groups", []):
+            for module in group.get("modules", []):
+                settings = module.get("settings") or {}
+                mt = settings.get("machine_type")
+                if isinstance(mt, str):
+                    var_match = re.fullmatch(r"\$\(vars\.([^)]+)\)", mt.strip())
+                    if var_match and isinstance(bp_vars.get(var_match.group(1)), str):
+                        mt = bp_vars[var_match.group(1)]
+                    machine_types.append(mt)
+                if "tpu_topology" in settings or "tpu_version" in settings:
+                    hw_tags.add("tpu")
+
+    for mt in machine_types:
+        if TPU_MACHINE_RE.match(mt):
+            hw_tags.add("tpu")
+        elif GPU_MACHINE_RE.match(mt):
+            hw_tags.add("gpu")
+    return hw_tags
+
 class TestIntegrationTestsMeta(unittest.TestCase):
     def check_tags(self, build_path: str) -> None:
         y = read_yaml(build_path)
@@ -130,6 +187,13 @@ class TestIntegrationTestsMeta(unittest.TestCase):
             hint = "\n- ".join([""] + sorted(missing_mod_tags))
             self.fail(msg=f"Some used modules aren't declared\nHINT: add following tags to {build_path}: {hint}")
         self.assertEqual(declared_mod_tags, required_mod_tags)
+
+        # Hardware tags check (TPU / GPU)
+        required_hw_tags = get_required_hardware_tags(build_path)
+        missing_hw_tags = required_hw_tags - tags
+        if missing_hw_tags:
+            hint = "\n- ".join([""] + sorted(missing_hw_tags))
+            self.fail(msg=f"Missing required hardware tags in {build_path}\nHINT: add following tags:{hint}")
 
         self.assertNotEqual(tags & CATEGORICAL_TAGS, set(), msg=f"No categorical tags, pick/add one: {CATEGORICAL_TAGS}")
 
@@ -341,6 +405,39 @@ steps:
             with self.subTest(tag):
                 self.assertLessEqual(len(tag), 128)
                 self.assertRegex(tag, r'^[a-zA-Z0-9_\-\.]+$')
+
+    def test_hardware_machine_type_patterns(self) -> None:
+        for mt in ("tpu", "tpu7x-standard-4t", "ct5lp-hightpu-4t", "ct5p-hightpu-4t", "ct6e-standard-4t"):
+            with self.subTest(tpu=mt):
+                self.assertIsNotNone(TPU_MACHINE_RE.match(mt))
+                self.assertIsNone(GPU_MACHINE_RE.match(mt))
+        for mt in ("a2-highgpu-2g", "a3-megagpu-8g", "a4-highgpu-8g", "a4x-highgpu-4g", "a4x-maxgpu-4g-metal", "g2-standard-4", "g4-standard-48"):
+            with self.subTest(gpu=mt):
+                self.assertIsNotNone(GPU_MACHINE_RE.match(mt))
+                self.assertIsNone(TPU_MACHINE_RE.match(mt))
+        for mt in ("n2-standard-8", "c2-standard-60", "e2-standard-16", "t2a-standard-2"):
+            with self.subTest(cpu=mt):
+                self.assertIsNone(TPU_MACHINE_RE.match(mt))
+                self.assertIsNone(GPU_MACHINE_RE.match(mt))
+
+    def test_required_hardware_tags_resolution(self) -> None:
+        cases = {
+            f"{BUILDS_DIR}/gke-tpu-7x.yaml": {"tpu"},
+            f"{BUILDS_DIR}/gke-tpu-v5e.yaml": {"tpu"},
+            f"{BUILDS_DIR}/gke-tpu-v5p.yaml": {"tpu"},
+            f"{BUILDS_DIR}/gke-tpu-v6e.yaml": {"tpu"},
+            f"{BUILDS_DIR}/ml-tpu-v6e-onspot-slurm.yaml": {"tpu"},
+            f"{BUILDS_DIR}/gke-g4-onspot.yaml": {"gpu"},
+            f"{BUILDS_DIR}/gke-a4x.yaml": {"gpu"},
+            f"{BUILDS_DIR}/gke-a4x-max-bm.yaml": {"gpu"},
+            f"{BUILDS_DIR}/ml-gke.yaml": {"gpu"},
+            f"{BUILDS_DIR}/packer.yaml": set(),
+            f"{BUILDS_DIR}/chrome-remote-desktop.yaml": set(),
+            f"{BUILDS_DIR}/slurm-gcp-v6-ubuntu.yaml": set(),
+        }
+        for path, expected in cases.items():
+            with self.subTest(build=os.path.basename(path)):
+                self.assertEqual(get_required_hardware_tags(path), expected)
                 
 if __name__ == "__main__":
     unittest.main()

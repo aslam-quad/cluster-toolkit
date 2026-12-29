@@ -21,6 +21,7 @@ tags:
 - m.service-account
 - m.kubectl-apply
 - gke
+- gpu
 
 substitutions:
   _PROVISIONING_MODEL: ""

@@ -20,6 +20,7 @@ tags:
 - m.gke-node-pool
 - m.kubectl-apply
 - gke
+- tpu
 
 substitutions:
   _TEST_PREFIX: "" # Default to no prefix
